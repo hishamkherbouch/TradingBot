@@ -134,6 +134,13 @@ def upsert_snapshot(date, source, total_value, cash, holdings: dict) -> None:
         cur.execute(sql, (date, source, total_value, cash, json.dumps(holdings)))
 
 
+def clear_backtest_results() -> None:
+    """Delete all backtest trades and snapshots. Live rows are untouched."""
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("DELETE FROM trades WHERE source = 'backtest'")
+        cur.execute("DELETE FROM portfolio_snapshots WHERE source = 'backtest'")
+
+
 def get_snapshots(source: str) -> pd.DataFrame:
     sql = (
         "SELECT date, source, total_value, cash, holdings "
