@@ -8,6 +8,7 @@ notional orders fill same-session):
     0 14 * * 1-5  cd /path/to/repo && .venv/bin/python live.py >> live.log 2>&1
 """
 
+import argparse
 import os
 from datetime import date, timedelta
 
@@ -17,41 +18,79 @@ from dotenv import load_dotenv
 from alpaca.trading.client import TradingClient
 
 from src import db, signals, execution
-from src.data import UNIVERSE, BENCHMARK, fetch_bars
+from src.data import BENCHMARK, fetch_bars
+from src.universe import get_sp500_at
+
+_FETCH_CHUNK = 50
 
 load_dotenv()
 
 
-TOP_N = int(os.environ.get("TOP_N", 5))
+TOP_N = int(os.environ.get("TOP_N", 10))
 
 
-def _refresh_prices(today: date) -> None:
-    """Fetch any missing bars from each ticker's last-stored date up to today.
+def _live_universe(today: date):
+    """Current live-trading universe.
 
-    Incremental — we never re-download history we already have. New tickers
-    (no rows yet) get backfilled from a year before today, which is plenty
-    of warm-up if the rest of the system has already been seeded.
+    Live trading should use the current S&P 500 membership, not the full
+    historical backtest union that includes delisted or long-removed names.
     """
-    for ticker in UNIVERSE + [BENCHMARK]:
+    return sorted(get_sp500_at(today))
+
+
+
+def _refresh_prices(today: date, universe) -> None:
+    """Fetch any missing bars for the live universe in batches.
+
+    We bucket tickers by missing-data start date, then batch-fetch symbols
+    together. Re-downloading a small overlap is fine because inserts are
+    conflict-safe, and this is much faster than one API call per ticker.
+    """
+    buckets = {}
+    for ticker in list(universe) + [BENCHMARK]:
         last = db.latest_price_date(ticker)
         start = (last + timedelta(days=1)) if last else (today - timedelta(days=400))
         if start >= today:
             continue
-        df = fetch_bars([ticker], start, today)
-        db.insert_prices(df)
+        buckets.setdefault(start, []).append(ticker)
+
+    for start in sorted(buckets):
+        tickers = buckets[start]
+        for i in range(0, len(tickers), _FETCH_CHUNK):
+            batch = tickers[i:i + _FETCH_CHUNK]
+            df = fetch_bars(batch, start, today)
+            if not df.empty:
+                db.insert_prices(df)
+
+
+def _parse_args():
+    parser = argparse.ArgumentParser(description="Run the TradingBot live paper-trading flow.")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Force a rebalance even if today is not the month's first trading day.",
+    )
+    return parser.parse_args()
 
 
 def main():
+    args = _parse_args()
     today = date.today()
     print(f"[live] {today}: starting daily run")
 
-    api_key = os.environ["ALPACA_API_KEY"]
-    secret_key = os.environ["ALPACA_SECRET_KEY"]
+    api_key = os.environ.get("ALPACA_API_KEY", "").strip()
+    secret_key = os.environ.get("ALPACA_SECRET_KEY", "").strip()
+    if not api_key or not secret_key:
+        raise SystemExit(
+            "Missing Alpaca credentials. Set ALPACA_API_KEY and ALPACA_SECRET_KEY in .env before running live.py."
+        )
     trading_client = TradingClient(api_key, secret_key, paper=True)
+
+    live_universe = _live_universe(today)
 
     # 1-2. Refresh prices and reload the wide frame (need a long history so
     # 13 months of lookback is always available on rebalance days).
-    _refresh_prices(today)
+    _refresh_prices(today, live_universe)
     prices_wide = db.get_prices_wide(
         (today - timedelta(days=500)).isoformat(),
         today.isoformat(),
@@ -67,15 +106,17 @@ def main():
         print("[live] no trading day on/before today — aborting.")
         return
 
-    rebal_dates = set(signals.month_start_rebalance_dates(
+    rebal_dates = set(signals.rebalance_dates(
         prices_wide.index, prices_wide.index.min(), today_ts,
     ))
-    if today_ts not in rebal_dates:
+    if today_ts not in rebal_dates and not args.force:
         print(f"[live] {today_ts.date()} is not the month's first trading day — no rebalance.")
         return
+    if today_ts not in rebal_dates and args.force:
+        print(f"[live] forcing rebalance on {today_ts.date()} (not the month's first trading day)")
 
     # 4. Compute target portfolio.
-    eligible = [t for t in UNIVERSE if t in prices_wide.columns]
+    eligible = [t for t in live_universe if t in prices_wide.columns]
     scores = signals.compute_momentum(prices_wide[eligible], today_ts)
     picks = signals.rank_and_select(scores, TOP_N)
     print(f"[live] picks for {today_ts.date()}: {picks}")

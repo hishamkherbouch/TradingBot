@@ -196,8 +196,11 @@ def main():
 
     # Backtest trades/snapshots are cleared per window in run_period. Signals
     # have no source column, so clear them once here.
-    with db.get_conn() as conn, conn.cursor() as cur:
+    with db.get_conn() as conn:
+        cur = conn.cursor()
         cur.execute("DELETE FROM signals")
+        conn.commit()
+        cur.close()
 
     # Three disjoint regimes. No parameter tuning between windows — same
     # 12-1 momentum, top-5, equal-weight, monthly rebalance, 5 bps per side
