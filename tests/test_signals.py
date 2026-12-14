@@ -8,7 +8,12 @@ import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from src.signals import compute_momentum, rank_and_select, month_start_rebalance_dates
+from src.signals import (
+    compute_momentum,
+    is_rebalance_day,
+    month_start_rebalance_dates,
+    rank_and_select,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -134,3 +139,26 @@ def test_month_start_rebalance_dates_no_dates_in_range():
     index = pd.bdate_range("2020-01-01", "2020-01-31")
     result = month_start_rebalance_dates(index, start="2020-02-01", end="2020-02-28")
     assert result == []
+
+
+# ---------------------------------------------------------------------------
+# is_rebalance_day
+# ---------------------------------------------------------------------------
+
+def test_is_rebalance_day_true_on_first_trading_day_of_month():
+    """2020-02-03 (Mon) is February's first trading day."""
+    index = pd.bdate_range("2020-01-01", "2020-02-29")
+    assert is_rebalance_day(index, "2020-02-03")
+
+
+def test_is_rebalance_day_false_later_in_month():
+    """Regression: live.py used to treat every run's date as a rebalance day."""
+    index = pd.bdate_range("2020-01-01", "2020-02-29")
+    assert not is_rebalance_day(index, "2020-02-04")
+    assert not is_rebalance_day(index, "2020-02-28")
+
+
+def test_is_rebalance_day_false_when_date_not_in_index():
+    """A non-trading day (Saturday 2020-02-01) is never a rebalance day."""
+    index = pd.bdate_range("2020-01-01", "2020-02-29")
+    assert not is_rebalance_day(index, "2020-02-01")

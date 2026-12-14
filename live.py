@@ -26,7 +26,7 @@ _FETCH_CHUNK = 50
 load_dotenv()
 
 
-TOP_N = int(os.environ.get("TOP_N", 10))
+TOP_N = signals.TOP_N
 
 
 def _live_universe(today: date):
@@ -106,13 +106,11 @@ def main():
         print("[live] no trading day on/before today — aborting.")
         return
 
-    rebal_dates = set(signals.rebalance_dates(
-        prices_wide.index, prices_wide.index.min(), today_ts,
-    ))
-    if today_ts not in rebal_dates and not args.force:
+    is_rebal_day = signals.is_rebalance_day(prices_wide.index, today_ts)
+    if not is_rebal_day and not args.force:
         print(f"[live] {today_ts.date()} is not the month's first trading day — no rebalance.")
         return
-    if today_ts not in rebal_dates and args.force:
+    if not is_rebal_day and args.force:
         print(f"[live] forcing rebalance on {today_ts.date()} (not the month's first trading day)")
 
     # 4. Compute target portfolio.

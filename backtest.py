@@ -26,7 +26,7 @@ load_dotenv()
 
 
 INITIAL_CASH = 100_000.0
-TOP_N = int(os.environ.get("TOP_N", 5))
+TOP_N = signals.TOP_N
 
 # Slippage assumption per side. 5 bps = 0.05%. With monthly rebalance and
 # delta-only trading, full-portfolio turnover years bleed roughly 60-120 bps
