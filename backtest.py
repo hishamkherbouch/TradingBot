@@ -44,6 +44,31 @@ BENCHMARK = "SPY"
 # Off by default so the base strategy stays the plain 12-1 momentum rule.
 TREND_FILTER = os.environ.get("TREND_FILTER", "0") == "1"
 
+# Warn when fewer than this share of a rebalance date's index members have a
+# price. Free data drops companies after they delist or are acquired, and in
+# testing a 4-11% gap moved full-sample CAGR by about 4 pp a year, more than
+# any strategy parameter did.
+MIN_COVERAGE = 0.98
+
+# Price history to load: 13 months of lookback before the earliest window.
+DATA_START = "2013-12-01"
+DATA_END = "2024-12-31"
+
+# Disjoint regimes, plus the full samples. No parameter tuning between
+# windows: same 12-1 momentum, top-N, equal-weight, monthly rebalance and
+# costs everywhere. We're asking: is the edge consistent, or did one window
+# carry the whole result? 2015-2019 was added after the 2020-2024 analysis,
+# so it is a period those conclusions were not formed on. It needs prices
+# back to Dec 2013 and is skipped if the DB doesn't have them.
+WINDOWS = [
+    ("Window 0 (2015-2019, earlier period)",       "2015-01-01", "2019-12-31"),
+    ("Window A (2020-2021, growth/COVID)",         "2020-01-01", "2021-12-31"),
+    ("Window B (2022-2023, rate-hike whipsaw)",    "2022-01-01", "2023-12-31"),
+    ("Window C (2024, trending mega-cap)",         "2024-01-01", "2024-12-31"),
+    ("Full sample (2020-2024)",                    "2020-01-01", "2024-12-31"),
+    ("Full history (2015-2024)",                   "2015-01-01", "2024-12-31"),
+]
+
 
 def _mark_to_market(cash: float, holdings: Dict[str, float], prices_today: pd.Series) -> float:
     return cash + sum(shares * float(prices_today[t]) for t, shares in holdings.items())
@@ -188,6 +213,50 @@ def run_period(prices_wide: pd.DataFrame, start: str, end: str, label: str) -> p
     return equity
 
 
+def window_coverage(index: pd.DatetimeIndex, start) -> str:
+    """How well the price history covers a window starting at `start`.
+
+    "none":    prices begin after the window starts, so it can't be run.
+    "partial": the first rebalance lacks a full 12-1 lookback, so the
+               strategy holds cash until momentum scores exist.
+    "full":    every rebalance can be scored.
+    """
+    start_ts = pd.Timestamp(start)
+    in_window = index[index >= start_ts]
+    if len(index) == 0 or index.min() > start_ts or len(in_window) == 0:
+        return "none"
+    look_target = in_window[0] - pd.DateOffset(
+        months=signals.LOOKBACK_MONTHS + signals.SKIP_MONTHS
+    )
+    return "partial" if pd.isna(index.asof(look_target)) else "full"
+
+
+def membership_coverage(prices_wide: pd.DataFrame, dates) -> pd.Series:
+    """Share of each date's S&P 500 members that have a price on that date.
+
+    Members without a price can never be picked, so low coverage means the
+    backtest silently excludes stocks (usually ones that later delisted or
+    were acquired): survivorship bias.
+    """
+    shares = {}
+    for date in dates:
+        members = get_sp500_at(date)
+        priced = set(prices_wide.columns[prices_wide.loc[date].notna()])
+        shares[date] = len(members & priced) / len(members) if members else float("nan")
+    return pd.Series(shares, dtype=float)
+
+
+def _report_coverage(prices_wide: pd.DataFrame, start, end) -> None:
+    dates = signals.month_start_rebalance_dates(prices_wide.index, start, end)
+    coverage = membership_coverage(prices_wide, dates)
+    if coverage.empty:
+        return
+    print(f"  index members with prices: min {coverage.min():.1%}, mean {coverage.mean():.1%}")
+    if coverage.min() < MIN_COVERAGE:
+        print(f"  warning: coverage below {MIN_COVERAGE:.0%}. Missing stocks are mostly ones "
+              f"that later delisted, so results carry survivorship bias.")
+
+
 def _spy_buy_and_hold(prices_wide: pd.DataFrame, start: str, end: str) -> pd.Series:
     """Buy-and-hold SPY benchmark over [start, end], normalized so we can
     eyeball strategy CAGR against the index over the same window."""
@@ -202,7 +271,7 @@ def _spy_buy_and_hold(prices_wide: pd.DataFrame, start: str, end: str) -> pd.Ser
 
 
 def main():
-    prices_wide = db.get_prices_wide("2018-12-01", "2024-12-31")
+    prices_wide = db.get_prices_wide(DATA_START, DATA_END)
     if prices_wide.empty:
         raise SystemExit("No prices in DB. Run setup_db.py and seed_database first.")
     if TREND_FILTER and BENCHMARK not in prices_wide.columns:
@@ -217,18 +286,17 @@ def main():
         conn.commit()
         cur.close()
 
-    # Three disjoint regimes. No parameter tuning between windows — same
-    # 12-1 momentum, top-5, equal-weight, monthly rebalance, 5 bps per side
-    # everywhere. We're asking: is the edge consistent, or did one window
-    # carry the whole result?
-    windows = [
-        ("Window A (2020-2021, growth/COVID)",        "2020-01-01", "2021-12-31"),
-        ("Window B (2022-2023, rate-hike whipsaw)",   "2022-01-01", "2023-12-31"),
-        ("Window C (2024, trending mega-cap)",        "2024-01-01", "2024-12-31"),
-        ("Full sample (2020-2024)",                   "2020-01-01", "2024-12-31"),
-    ]
-    for label, start, end in windows:
+    for label, start, end in WINDOWS:
+        coverage = window_coverage(prices_wide.index, start)
+        if coverage == "none":
+            print(f"\n[{label}] skipped: prices start {prices_wide.index.min().date()}, "
+                  f"after {start}. Seed more history to run it (see README).")
+            continue
+        if coverage == "partial":
+            print(f"\n[{label}] warning: the first rebalance lacks 13 months of price "
+                  f"history, so the strategy holds cash until it can be scored.")
         run_period(prices_wide, start, end, label)
+        _report_coverage(prices_wide, start, end)
         spy = _spy_buy_and_hold(prices_wide, start, end)
         if not spy.empty:
             spy_cagr = (spy.iloc[-1] / spy.iloc[0]) ** (252.0 / len(spy)) - 1

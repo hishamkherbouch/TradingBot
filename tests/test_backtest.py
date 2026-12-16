@@ -167,5 +167,42 @@ class TrendFilterTest(unittest.TestCase):
         self.assertEqual(first_buys, {"AAA", "BBB"})
 
 
+class WindowCoverageTest(unittest.TestCase):
+    """window_coverage: can the DB's price history support a backtest window?"""
+
+    def test_none_when_prices_start_after_the_window(self):
+        index = pd.bdate_range("2018-12-03", "2024-12-31")
+        self.assertEqual(backtest.window_coverage(index, "2015-01-01"), "none")
+
+    def test_partial_when_first_rebalance_lacks_full_lookback(self):
+        # Jan 2020 needs prices from 13 months earlier (Dec 2018); 2018-12-03
+        # is two days too late, so the first rebalance can't be scored.
+        index = pd.bdate_range("2018-12-03", "2024-12-31")
+        self.assertEqual(backtest.window_coverage(index, "2020-01-01"), "partial")
+
+    def test_full_when_lookback_is_available(self):
+        # The first real rebalance is 2015-01-02 (Jan 1 is a market holiday),
+        # which needs a price on or before 2013-12-02: just covered.
+        index = pd.bdate_range("2013-12-02", "2024-12-31")
+        index = index[index != pd.Timestamp("2015-01-01")]
+        self.assertEqual(backtest.window_coverage(index, "2015-01-01"), "full")
+
+
+class MembershipCoverageTest(unittest.TestCase):
+    def test_share_of_index_members_with_a_price_each_date(self):
+        # Arrange: four index members, but only AAA and BBB have prices,
+        # and BBB's price is missing on the second date.
+        dates = pd.to_datetime(["2020-01-02", "2020-02-03"])
+        prices = pd.DataFrame({"AAA": [1.0, 1.0], "BBB": [1.0, np.nan]}, index=dates)
+        members = {"AAA", "BBB", "CCC", "DDD"}
+
+        # Act
+        with mock.patch.object(backtest, "get_sp500_at", return_value=members):
+            coverage = backtest.membership_coverage(prices, dates)
+
+        # Assert
+        self.assertEqual(coverage.tolist(), [0.5, 0.25])
+
+
 if __name__ == "__main__":
     unittest.main()

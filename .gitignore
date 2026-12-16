@@ -36,3 +36,5 @@ dist/
 *.log
 *.sqlite
 *.db
+handoff.md
+*.sqlite3
