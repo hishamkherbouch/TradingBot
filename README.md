@@ -198,15 +198,15 @@ Two follow-up tests point the same way. A standard market trend filter (hold cas
 
 ## Live Trading Status
 
-An Alpaca paper-trading account has been running live since May 2026, starting with a $100K notional balance. The `live.py` script runs daily and rebalances monthly to the top-5 momentum picks from the current S&P 500.
+`live.py` is built to run once a day against an Alpaca paper-trading account and rebalance to the top-5 momentum picks on the first trading day of each month. It is not running on a schedule at the moment. The only recorded run so far was on June 2, 2026, when it bought that month's five picks.
 
-This is an experimental live execution designed to test:
+Live execution is meant to test:
 
 - Whether the signal pipeline functions correctly outside of a historical backtest
 - How Alpaca notional orders behave with real market fills (bid-ask spread, partial fills)
 - Whether the delta-rebalance logic is practical for a live account
 
-Live performance should not be compared head-to-head against backtest results — paper fills differ from real fills, and a few months is too short to draw any conclusions.
+Once it runs daily, live performance should not be compared head-to-head against backtest results — paper fills differ from real fills, and a few months is too short to draw any conclusions.
 
 ---
 
@@ -231,7 +231,7 @@ An honest project acknowledges what it does not do. The following limitations sh
 - **No taxes, borrow costs, or market impact modeled.** These are non-trivial in a real portfolio. Short-term capital gains from monthly rebalancing would reduce after-tax returns significantly. Market impact from buying/selling concentrated positions in less liquid names is not captured.
 - **Survivorship bias reduction, not elimination.** Point-in-time S&P 500 reconstruction (walking the Wikipedia change log backward from today's constituents) is a substantial improvement over using today's index membership for the entire history. However, tickers that fully delisted (bankruptcy, acquisition, going private) are absent from free price feeds and silently drop out of the eligible universe — a form of delisting bias. This matters a lot: a later download of the same 2020–2024 prices, missing 4–11% of index members, cut the full-sample CAGR from 10.3% to 6.0%. `backtest.py` prints each window's price coverage and warns below 98%. Ticker renames and corporate actions can create edge cases in the historical membership reconstruction.
 - **Data quality.** yfinance data occasionally has gaps, stale prices, or adjustment anomalies. Individual stock-level bars can be noisy. The aggregate portfolio-level results should be directionally informative but not precise to the basis point.
-- **Experimental live execution.** The Alpaca paper-trading integration has been running for weeks, not years. Paper fills are indicative, not identical to live fills (no competition for liquidity, no market impact). Live execution is a learning exercise, not a validated trading system.
+- **Experimental live execution.** The Alpaca paper-trading integration has been run once (June 2026), not continuously. Paper fills are indicative, not identical to live fills (no competition for liquidity, no market impact). Live execution is a learning exercise, not a validated trading system.
 - **No out-of-sample forward testing.** The backtest covers 2020–2024. Parameters (12-1 lookback, top-5, 5 bps) were chosen based on prior academic literature, not optimized on this data, but they have not been tested on truly unseen forward data beyond the current paper-trading experiment.
 - **Concentrated portfolio risk.** A top-5 equal-weight portfolio is highly concentrated. A single stock's drawdown can dominate monthly returns, and sector clustering (e.g., all five picks being tech) is common in trending markets.
 
