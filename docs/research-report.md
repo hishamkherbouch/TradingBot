@@ -23,7 +23,7 @@ We test whether ranking stocks by their trailing 12-month return (minus the most
 - **Historical seed:** Yahoo Finance (yfinance), daily OHLCV bars, split and dividend adjusted (total return).
 - **Live refresh:** Alpaca Markets historical bars API (IEX feed), all adjustment.
 - **Storage:** PostgreSQL `prices` table, keyed on (ticker, date). SQLite fallback supported for lightweight local environments.
-- **Period:** 2008–2024 (seeded to provide sufficient lookback for 13-month momentum calculations starting in 2020).
+- **Period:** The main dataset runs from December 2018 to December 2024. It starts two days too late for the January 2020 rebalance's 13-month lookback, so the strategy holds cash for January 2020. A second dataset, downloaded separately, runs from December 2013 and is used only for the 2015–2019 test (see *Earlier Period and Data Coverage*).
 - **Benchmark:** SPY (SPDR S&P 500 ETF Trust), sourced from the same feeds, stored alongside but excluded from the candidate universe.
 
 ### S&P 500 Change Log
@@ -148,6 +148,7 @@ As a basic robustness check, we varied one parameter at a time over the full 202
 | Rebalance frequency | Monthly | **Quarterly, Jan/Apr/Jul/Oct** | 31.35% | 0.95 | −31.31% |
 | Rebalance frequency | Monthly | **Quarterly, Feb/May/Aug/Nov** | 20.45% | 0.67 | −35.93% |
 | Rebalance frequency | Monthly | **Quarterly, Mar/Jun/Sep/Dec** | 16.09% | 0.58 | −43.19% |
+| Market trend filter | None | **Cash when SPY < 10-month average** | 4.56% | 0.30 | −47.53% |
 
 Base case for comparison: 10.32% CAGR, Sharpe 0.45, max drawdown −38.83%. SPY: 14.36%, 0.76, −33.79%.
 
@@ -157,7 +158,46 @@ Base case for comparison: 10.32% CAGR, Sharpe 0.45, max drawdown −38.83%. SPY:
 - **Higher slippage:** Doubling slippage to 10 bps per side reduces CAGR by about 50 bps. Cost assumptions are not what drives the results.
 - **Quarterly rebalance:** Every quarterly schedule beat monthly, but the result depends heavily on which month the quarters start in: 16–31% CAGR and a Sharpe of 0.58–0.95 from the same signal. A 15-point swing from a calendar choice means a five-stock portfolio's results are dominated by timing luck. Quarterly rebalancing may genuinely help (less exposure to short-term reversals), but this sample cannot separate that from luck, so the monthly base case stays.
 
+- **Market trend filter:** Holding cash whenever SPY's last month-end close is below its 10-month average (Faber, 2007) was chosen before looking at results, as the standard fix for momentum crashes. It cuts CAGR from 10.32% to 4.56% and deepens the max drawdown. It did sidestep the March 2020 crash. But in 2022 it moved to cash while the momentum portfolio, heavy in energy stocks, was rising as SPY fell. It then switched back in for December 2022 and again from February 2023, ahead of months of losses. SPY's trend is a poor guide to the risk of a portfolio whose holdings can move very differently from the index.
+
 These are directional checks, not exhaustive robustness testing. A full sensitivity grid across all parameter combinations, plus out-of-sample walk-forward testing, would be needed for a more rigorous validation.
+
+---
+
+## Earlier Period and Data Coverage
+
+Five years is a short sample, so we tried to test 2015–2019, a period the conclusions above were not formed on. The S&P 500 change log is complete from 2015 (20–30 index changes a year, in line with the real rate), but thin before that. So 2015 is the earliest start that keeps point-in-time membership honest.
+
+Prices for December 2013 to 2024 were downloaded from Yahoo Finance in one pass. That avoids joining two downloads, which would create false jumps for stocks that split in between. The new dataset has a coverage problem. Yahoo has no history for many former index members. Most were acquired or delisted, since Yahoo drops a company's history when it stops trading. A few still trade, and Yahoo simply returned no data for them. The further back the period, the more members are missing:
+
+| Year | Index members with prices (main dataset) | Index members with prices (new download) |
+|------|------|------|
+| 2015 | n/a | 75.3–77.6% |
+| 2019 | n/a | 86.4–88.3% |
+| 2020–2024 | 99.2–99.8% | 88.7–95.8% |
+
+**How much does that matter?** Running 2020–2024 on both datasets answers it directly:
+
+| Window | Main dataset (99% coverage) | New download (89–96% coverage) |
+|--------|-----------------------------|---------------------------------|
+| 2020–2021 | −9.44% | −8.98% |
+| 2022–2023 | 11.64% | 1.16% |
+| 2024 | 60.66% | 58.02% |
+| Full 2020–2024 | 10.32% | 6.04% |
+
+A 4–11% coverage gap moved the full-sample CAGR by about 4 pp a year, more than any parameter in the sensitivity analysis. Most of the difference is in 2022–2023. On the main dataset the strategy bought Coterra, Marathon Oil and Hess as top-5 momentum picks in 2022–23. All three are missing from the new download (Marathon Oil and Hess were since acquired), so the strategy held other stocks instead. **Survivorship bias in free data is not a footnote here. It can be the biggest driver of the result.**
+
+**2015–2019 results (new download, 75–88% coverage):**
+
+| | CAGR | Sharpe | Max Drawdown |
+|---|---|---|---|
+| Strategy (top 5, monthly) | 12.29% | 0.59 | −40.82% |
+| Strategy + trend filter | 3.05% | 0.25 | −41.44% |
+| SPY buy-and-hold | 11.59% | 0.88 | −19.35% |
+
+With a quarter of index members missing, these numbers are not reliable on their own. Two readings are still useful. First, even in this period the strategy shows no risk-adjusted edge: a similar return to SPY with a much lower Sharpe ratio and twice the drawdown. Second, the trend filter hurts again. That comparison is more trustworthy than either number alone, because both runs share the same missing stocks.
+
+`backtest.py` now prints each window's price coverage and warns below 98%, so a thin dataset can't quietly produce a misleading result.
 
 ---
 
@@ -165,7 +205,7 @@ These are directional checks, not exhaustive robustness testing. A full sensitiv
 
 ### Data Limitations
 
-- **Survivorship bias is reduced, not eliminated.** The point-in-time universe reconstruction handles visible S&P 500 additions and removals. However, stocks that fully delisted (bankruptcies, going private) are absent from Alpaca's price feed and silently drop from the eligible set — a form of delisting bias. Ticker renames (FB→META, SQ→XYZ) can appear as add+remove pairs in the change log, and the Alpaca mapping may not perfectly align.
+- **Survivorship bias is reduced, not eliminated.** The point-in-time universe reconstruction handles visible S&P 500 additions and removals. However, stocks that fully delisted (bankruptcies, acquisitions, going private) are absent from free price feeds and silently drop from the eligible set — a form of delisting bias. The main dataset covers 99%+ of members in 2020–2024. A later download of the same years covers only 89–96%, and that gap alone moved CAGR by about 4 pp a year (see *Earlier Period and Data Coverage*). Ticker renames (FB→META, SQ→XYZ) can appear as add+remove pairs in the change log, and the Alpaca mapping may not perfectly align.
 - **yfinance data quality.** Yahoo Finance price data occasionally has gaps, stale prices, adjusted-close anomalies, or missing bars. These are generally minor for large-cap US equities but could affect individual stock-level momentum scores, especially around corporate actions.
 - **No survivorship bias in the benchmark.** SPY itself is a clean total-return series and does not suffer from the same reconstruction issues as the individual stock universe.
 
@@ -190,7 +230,7 @@ These are directional checks, not exhaustive robustness testing. A full sensitiv
 
 ### Immediate improvements
 
-1. **Add walk-forward testing.** Reserve the last 2 years as out-of-sample data. Train/validate parameters on earlier periods, then test on the held-out window. This is the single highest-impact addition to the project's credibility.
+1. **Get survivorship-free price data.** Free sources drop companies after they delist, and that bias moved results by about 4 pp a year in this project. A dataset that keeps delisted companies (for example CRSP through a university, or paid vendors such as Norgate or Sharadar) would make a clean, longer test possible, back to 2000 or earlier. This is the single highest-impact addition to the project's credibility.
 
 2. **Expanded sensitivity grid.** Test all combinations of: portfolio size (3/5/10/20), slippage (2/5/10/20 bps), lookback window (6-1, 12-1, 6-0, 12-0), and skip month (0/1/2). A single combined report would show which parameters drive results and which are robust.
 
@@ -202,7 +242,7 @@ These are directional checks, not exhaustive robustness testing. A full sensitiv
 
 5. **Alternative universes.** Test the same signal on the NASDAQ-100 (tech-heavy, higher-beta), S&P 400 mid-caps, or a sector-neutral construction that forces equal sector weights in the top-N portfolio to reduce concentration risk.
 
-6. **Risk management overlays.** Add a simple stop-loss, volatility-targeted position sizing, or a trend filter on SPY itself (only hold the strategy when SPY is above its 200-day moving average) to test whether drawdowns can be reduced without giving up too much return.
+6. **Risk management overlays.** A trend filter on SPY was tested and hurt in both periods (see Sensitivity Analysis). Volatility-targeted sizing based on the strategy's own recent returns (Barroso & Santa-Clara, 2015) targets the portfolio's actual risk rather than the index's, and is the natural next overlay to test. It should be tested on a longer, survivorship-free sample, not tuned on these five years.
 
 ### Live execution roadmap
 
@@ -214,10 +254,10 @@ These are directional checks, not exhaustive robustness testing. A full sensitiv
 
 ## Conclusion
 
-With honest point-in-time membership and transaction cost modeling, a simple 12-1 momentum strategy on S&P 500 stocks did not beat SPY over 2020–2024: 10.32% a year against 14.36%, a Sharpe ratio of 0.45 against 0.76, and a deeper drawdown. Changing the portfolio size or the cost assumption doesn't change that. The only variant that beats SPY, quarterly rebalancing, does so by an amount that depends on the calendar month it starts in.
+With honest point-in-time membership and transaction cost modeling, a simple 12-1 momentum strategy on S&P 500 stocks did not beat SPY over 2020–2024: 10.32% a year against 14.36%, a Sharpe ratio of 0.45 against 0.76, and a deeper drawdown. Changing the portfolio size or the cost assumption doesn't change that. The only variant that beats SPY, quarterly rebalancing, does so by an amount that depends on the calendar month it starts in. A standard market trend filter made results worse. A rough test on 2015–2019 also shows no risk-adjusted edge, though gaps in free data limit what that period can show.
 
 The project's most instructive result came from its own bug. A look-ahead error in the index membership reconstruction turned a strategy that trails the market into one that appeared to beat it by 7 pp a year. Finding and fixing that is the kind of validation that separates a research pipeline from a backtest that tells you what you want to hear.
 
 The project's value is not as a live trading strategy but as a transparent, well-documented research pipeline. It forces the builder to confront the questions that separate serious quantitative work from naive backtesting: survivorship bias, transaction costs, regime dependency, and the gap between theoretical results and executable reality.
 
-The next step that would most improve the project's credibility is a formal out-of-sample walk-forward test.
+The next step that would most improve the project's credibility is survivorship-free price data. In this project, the free data's missing companies moved results more than any strategy parameter did.

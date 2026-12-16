@@ -90,6 +90,9 @@ LOOKBACK_MONTHS=12
 SKIP_MONTHS=1
 TOP_N=5
 COST_BPS_PER_SIDE=5
+
+# Optional: hold cash when SPY is below its 10-month average (off by default)
+TREND_FILTER=0
 ```
 
 ### 3. Initialize the database
@@ -104,6 +107,17 @@ This downloads daily OHLCV data from Yahoo Finance for every ticker that was in 
 
 ```bash
 python -c "from src.data import seed_yfinance; seed_yfinance()"
+```
+
+The backtest needs prices back to December 2013 to run its 2015–2019 window (13 months of lookback before January 2015). It skips any window the database can't cover and says so.
+
+Seed all history in one pass. Don't extend an existing database with a second download: Yahoo adjusts each stock's whole history for splits and dividends as of the download date, so joining two downloads creates false price jumps for any stock that split in between. To keep an existing database, seed a fresh SQLite file and point the backtest at it:
+
+```bash
+export DATABASE_URL="sqlite:///$(pwd)/data/history.sqlite3"
+python setup_db.py
+python -c "from src.data import seed_yfinance; seed_yfinance(start='2013-12-01')"
+python backtest.py
 ```
 
 ### 5. Run tests
@@ -167,6 +181,8 @@ SPY over the full sample: Sharpe 0.76, max drawdown −33.79%.
 
 **Bottom line: the strategy does not beat SPY.** It earned less (10.3% vs. 14.4% a year) while taking more risk. Holding 10, 20 or 50 stocks instead of 5 improves the Sharpe ratio to 0.50–0.60, but no portfolio size catches SPY. See [`docs/research-report.md`](docs/research-report.md) for the sensitivity analysis.
 
+Two follow-up tests point the same way. A standard market trend filter (hold cash when SPY is below its 10-month average, `TREND_FILTER=1`) made results worse: 4.6% a year instead of 10.3%. A rough test on 2015–2019 also showed no risk-adjusted edge: Sharpe 0.59 against SPY's 0.88. That period's free price data is missing up to a quarter of index members, which limits what it can show. The report explains how much those gaps can move results.
+
 > **Correction (December 2026).** Earlier versions of this README reported a 21.64% CAGR that beat SPY by about 7 pp a year. That result came from a look-ahead bug: the point-in-time membership code undid index changes in the wrong order, so the backtest could buy stocks before they joined the S&P 500. The numbers above come from the fixed code.
 
 ### Regime notes
@@ -213,7 +229,7 @@ An honest project acknowledges what it does not do. The following limitations sh
 - **Past returns ≠ future returns.** Historical backtest performance is not a prediction. Momentum strategies can and do underperform for extended periods.
 - **Estimated slippage, not actual fills.** The backtest assumes a flat 5 bps per side of traded volume. Real execution costs vary with liquidity, volatility, and order size. During market stress — the COVID crash, for example — actual slippage would almost certainly be higher.
 - **No taxes, borrow costs, or market impact modeled.** These are non-trivial in a real portfolio. Short-term capital gains from monthly rebalancing would reduce after-tax returns significantly. Market impact from buying/selling concentrated positions in less liquid names is not captured.
-- **Survivorship bias reduction, not elimination.** Point-in-time S&P 500 reconstruction (walking the Wikipedia change log backward from today's constituents) is a substantial improvement over using today's index membership for the entire history. However, tickers that fully delisted (bankruptcy, going private) are absent from Alpaca's price feed and silently drop out of the eligible universe — a form of delisting bias. Ticker renames and corporate actions can create edge cases in the historical membership reconstruction.
+- **Survivorship bias reduction, not elimination.** Point-in-time S&P 500 reconstruction (walking the Wikipedia change log backward from today's constituents) is a substantial improvement over using today's index membership for the entire history. However, tickers that fully delisted (bankruptcy, acquisition, going private) are absent from free price feeds and silently drop out of the eligible universe — a form of delisting bias. This matters a lot: a later download of the same 2020–2024 prices, missing 4–11% of index members, cut the full-sample CAGR from 10.3% to 6.0%. `backtest.py` prints each window's price coverage and warns below 98%. Ticker renames and corporate actions can create edge cases in the historical membership reconstruction.
 - **Data quality.** yfinance data occasionally has gaps, stale prices, or adjustment anomalies. Individual stock-level bars can be noisy. The aggregate portfolio-level results should be directionally informative but not precise to the basis point.
 - **Experimental live execution.** The Alpaca paper-trading integration has been running for weeks, not years. Paper fills are indicative, not identical to live fills (no competition for liquidity, no market impact). Live execution is a learning exercise, not a validated trading system.
 - **No out-of-sample forward testing.** The backtest covers 2020–2024. Parameters (12-1 lookback, top-5, 5 bps) were chosen based on prior academic literature, not optimized on this data, but they have not been tested on truly unseen forward data beyond the current paper-trading experiment.
