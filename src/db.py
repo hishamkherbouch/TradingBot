@@ -207,6 +207,18 @@ def upsert_snapshot(date, source, total_value, cash, holdings: dict) -> None:
         cur.close()
 
 
+def clear_backtest_results() -> None:
+    """Delete all backtest trades and snapshots. Live rows are untouched."""
+    # sqlite3 cursors are not context managers, so manage the cursor by hand
+    # (same pattern as the rest of this module).
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM trades WHERE source = 'backtest'")
+        cur.execute("DELETE FROM portfolio_snapshots WHERE source = 'backtest'")
+        conn.commit()
+        cur.close()
+
+
 def get_snapshots(source: str) -> pd.DataFrame:
     sql = (
         "SELECT date, source, total_value, cash, holdings "

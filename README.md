@@ -41,7 +41,7 @@ This is not an attempt to build a profitable trading system. It is a research pi
 | `data/sp500.csv` | Cached current S&P 500 constituent list |
 | `data/sp500_changes.csv` | Cached S&P 500 change log (additions, removals, dates) |
 | `charts/` | Generated output: equity curve, monthly heatmap, per-stock contribution |
-| `tests/` | Unit tests for signals.py and metrics.py (pytest) |
+| `tests/` | Unit tests for signals, metrics, universe membership and the backtest loop, plus a SQLite integration test (pytest) |
 | `docs/` | Research report and project documentation |
 
 ---
@@ -158,17 +158,23 @@ All results use: 12-1 momentum signal, top-5 stocks, equal-weight portfolio, mon
 
 | Period | Strategy CAGR | SPY CAGR | Sharpe | Max Drawdown | Win Rate |
 |--------|--------------|----------|--------|--------------|----------|
-| 2020–2021 (growth/COVID) | 28.87% | 22.80% | 0.75 | −42.47% | 60.75% |
-| 2022–2023 (rate hikes) | 0.57% | 1.32% | 0.19 | −30.74% | 59.82% |
-| 2024 (mega-cap trend) | 58.02% | 25.59% | 1.38 | −25.28% | 66.00% |
-| **Full 2020–2024** | **21.64%** | **14.27%** | **0.67** | **−44.57%** | **62.35%** |
+| 2020–2021 (growth/COVID) | −9.44% | 22.80% | −0.02 | −38.83% | 52.83% |
+| 2022–2023 (rate hikes) | 11.64% | 1.32% | 0.49 | −34.15% | 64.29% |
+| 2024 (mega-cap trend) | 60.66% | 26.16% | 1.42 | −25.28% | 66.00% |
+| **Full 2020–2024** | **10.32%** | **14.36%** | **0.45** | **−38.83%** | **60.28%** |
+
+SPY over the full sample: Sharpe 0.76, max drawdown −33.79%.
+
+**Bottom line: the strategy does not beat SPY.** It earned less (10.3% vs. 14.4% a year) while taking more risk. Holding 10, 20 or 50 stocks instead of 5 improves the Sharpe ratio to 0.50–0.60, but no portfolio size catches SPY. See [`docs/research-report.md`](docs/research-report.md) for the sensitivity analysis.
+
+> **Correction (December 2026).** Earlier versions of this README reported a 21.64% CAGR that beat SPY by about 7 pp a year. That result came from a look-ahead bug: the point-in-time membership code undid index changes in the wrong order, so the backtest could buy stocks before they joined the S&P 500. The numbers above come from the fixed code.
 
 ### Regime notes
 
-- **2020–2021 (COVID/growth):** The strategy outperformed SPY by roughly 6 percentage points annualized. Momentum worked well in the growth-fueled recovery, but the −42% drawdown during the March 2020 crash was severe — a momentum portfolio loaded with cyclical names got hit harder than the broad index.
-- **2022–2023 (rate hikes):** This was a momentum-killing environment. Rapid sector rotation, whipsaw reversals, and value-over-growth leadership meant the trend-following signal produced essentially flat returns. The strategy underperformed SPY by roughly 75 bps annualized.
-- **2024 (mega-cap trend):** A strong trending year — mega-cap tech names dominated and momentum signals captured the move. The 58% CAGR is exceptional and should be viewed as a single-year anomaly, not a sustainable expectation.
-- **Full sample:** Over the full five years, the strategy's CAGR exceeded SPY by about 7 percentage points annualized with a Sharpe of 0.67 — decent, but the price was a −44.57% max drawdown.
+- **2020–2021 (COVID/growth):** The strategy lost 9.4% a year while SPY gained 22.8%. The March 2020 crash hit it harder than the index (−38.8% vs. −33.8%), and the rebound was led by beaten-down stocks that a trailing-return signal ranks lowest, a pattern known as a "momentum crash".
+- **2022–2023 (rate hikes):** The strategy beat SPY, 11.6% vs. 1.3% a year, though it still had a −34% drawdown along the way.
+- **2024 (mega-cap trend):** A strong trending year. Mega-cap tech dominated and momentum captured the move. The 61% CAGR is a single-year result, not a sustainable expectation.
+- **Full sample:** The windows disagree so sharply that none of them alone says much. Over all five years, the strategy trailed SPY on return, Sharpe and drawdown. It was ahead of SPY on only 19 of 1,257 trading days.
 
 **Important:** These are backtest results, not live trading performance. See Limitations below.
 
@@ -227,9 +233,11 @@ If you're discussing this project in a finance-tech, quant, or software engineer
 
 4. **How does the monthly rebalance work?** On the first trading day of each month, the system computes momentum scores for all eligible stocks, selects the top N, and uses a delta-based adjustment: held positions still in the top N are kept (no sell-and-rebuy churn), new positions are bought, and dropped positions are sold. Transaction costs are applied only to executed dollar volume.
 
-5. **What do Sharpe ratio and max drawdown mean?** Sharpe ratio is annualized excess return divided by annualized volatility — a measure of risk-adjusted return. A Sharpe of 1 is decent; 2+ is rare. Max drawdown is the worst peak-to-trough loss along the equity curve. It measures not just where you ended up, but what you had to survive to get there. A −44% drawdown means the portfolio lost nearly half its value from peak to trough at some point.
+5. **What do Sharpe ratio and max drawdown mean?** Sharpe ratio is annualized excess return divided by annualized volatility — a measure of risk-adjusted return. A Sharpe of 1 is decent; 2+ is rare. Max drawdown is the worst peak-to-trough loss along the equity curve. It measures not just where you ended up, but what you had to survive to get there. A −39% drawdown means the portfolio lost nearly 40% of its value from peak to trough at some point.
 
-6. **What assumptions in this backtest are most unreliable?** Estimated slippage (flat 5 bps doesn't reflect stress periods), absence of taxes and borrow costs, and delisting bias from stocks that disappeared entirely from price feeds. The 2024 58% CAGR window is also a single-year result that should not be extrapolated.
+6. **What assumptions in this backtest are most unreliable?** Estimated slippage (flat 5 bps doesn't reflect stress periods), absence of taxes and borrow costs, and delisting bias from stocks that disappeared entirely from price feeds. The 2024 61% CAGR window is also a single-year result that should not be extrapolated.
+
+7. **What was the most important bug you found?** A look-ahead bias in the point-in-time S&P 500 membership. The code rebuilt past membership by undoing index changes oldest-first, so a stock added in 2021 and removed in 2023 counted as a member in 2020, and the backtest could buy future index additions early. With the fix, the full-sample CAGR dropped from the published 21.6% (beating SPY) to 10.3% (trailing SPY). Lesson: when a backtest looks good, check it for leaks before believing it.
 
 ---
 

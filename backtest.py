@@ -26,7 +26,7 @@ load_dotenv()
 
 
 INITIAL_CASH = 100_000.0
-TOP_N = int(os.environ.get("TOP_N", 5))
+TOP_N = signals.TOP_N
 
 # Slippage assumption per side. 5 bps = 0.05%. With monthly rebalance and
 # delta-only trading, full-portfolio turnover years bleed roughly 60-120 bps
@@ -123,18 +123,33 @@ def run_period(prices_wide: pd.DataFrame, start: str, end: str, label: str) -> p
 
     rebal_dates = set(signals.month_start_rebalance_dates(prices_wide.index, start, end))
 
+    # Each window is an independent run from INITIAL_CASH. Clear the previous
+    # window's rows first, otherwise overlapping windows (e.g. Window A and
+    # the full sample) stack their trades and double-count the win rate and
+    # per-stock PnL. The DB ends up holding only the last window run.
+    db.clear_backtest_results()
+
     cash = INITIAL_CASH
     holdings: Dict[str, float] = {}
     equity_curve: List[Tuple[pd.Timestamp, float]] = []
 
+    # Holdings are valued at their last traded price. When a held stock stops
+    # trading (acquired, delisted) its price would otherwise go NaN and poison
+    # total equity; instead it stays flat until the next rebalance, where it is
+    # sold at that last price — i.e. treated as cashed out. Close enough for
+    # cash acquisitions; optimistic for bankruptcies (free data rarely has those).
+    marks = prices_wide.ffill()
+
     for date in period_index:
-        prices_today = prices_wide.loc[date]
+        prices_today = marks.loc[date]
 
         if date in rebal_dates:
             # Point-in-time eligibility: only tickers that were actually in
             # the S&P 500 on this rebalance date are candidates. This is what
-            # kills the "added because it 10x'd" survivorship bias.
-            eligible_at_date = get_sp500_at(date) & set(prices_wide.columns)
+            # kills the "added because it 10x'd" survivorship bias. A stock
+            # must also have a real price today — you can't buy what doesn't trade.
+            tradable_today = set(prices_wide.columns[prices_wide.loc[date].notna()])
+            eligible_at_date = get_sp500_at(date) & tradable_today
             scores = signals.compute_momentum(prices_wide[list(eligible_at_date)], date)
             picks = signals.rank_and_select(scores, TOP_N)
 
@@ -179,12 +194,10 @@ def main():
     if prices_wide.empty:
         raise SystemExit("No prices in DB. Run setup_db.py and seed_database first.")
 
-    # Wipe prior backtest state so reruns don't leave orphan trades/snapshots
-    # mixing across windows.
+    # Backtest trades/snapshots are cleared per window in run_period. Signals
+    # have no source column, so clear them once here.
     with db.get_conn() as conn:
         cur = conn.cursor()
-        cur.execute("DELETE FROM trades WHERE source='backtest'")
-        cur.execute("DELETE FROM portfolio_snapshots WHERE source='backtest'")
         cur.execute("DELETE FROM signals")
         conn.commit()
         cur.close()

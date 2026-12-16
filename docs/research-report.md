@@ -90,10 +90,14 @@ All results use: 12-1 momentum, top-5 stocks, equal-weight portfolio, monthly re
 
 | Period | Strategy CAGR | SPY CAGR | Excess Return | Sharpe | Max Drawdown | Win Rate | Round-Trips |
 |--------|--------------|----------|---------------|--------|--------------|----------|-------------|
-| 2020–2021 | 28.87% | 22.80% | +6.07 pp | 0.75 | −42.47% | 60.75% | 103 |
-| 2022–2023 | 0.57% | 1.32% | −0.75 pp | 0.19 | −30.74% | 59.82% | 106 |
-| 2024 | 58.02% | 25.59% | +32.43 pp | 1.38 | −25.28% | 66.00% | 42 |
-| **Full 2020–2024** | **21.64%** | **14.27%** | **+7.37 pp** | **0.67** | **−44.57%** | **62.35%** | **273** |
+| 2020–2021 | −9.44% | 22.80% | −32.24 pp | −0.02 | −38.83% | 52.83% | 106 |
+| 2022–2023 | 11.64% | 1.32% | +10.32 pp | 0.49 | −34.15% | 64.29% | 112 |
+| 2024 | 60.66% | 26.16% | +34.50 pp | 1.42 | −25.28% | 66.00% | 50 |
+| **Full 2020–2024** | **10.32%** | **14.36%** | **−4.04 pp** | **0.45** | **−38.83%** | **60.28%** | **282** |
+
+For comparison, SPY buy-and-hold over the full 2020–2024 sample had a Sharpe ratio of 0.76 and a max drawdown of −33.79%.
+
+> **Correction (December 2026).** Earlier versions of this report showed the strategy beating SPY by +7.37 pp a year (21.64% CAGR, Sharpe 0.67). Those numbers came from a look-ahead bug in the point-in-time membership reconstruction. It undid index changes oldest-first, so a stock added to the S&P 500 in 2021 and removed in 2023 was treated as a member in 2020. That let the backtest buy future index additions, such as SEDG and ENPH, before they joined. Undoing changes newest-first fixes it: membership now reconstructs to 503–513 names on every date (previously up to 605). A separate bug double-counted trades across overlapping windows, which inflated the full-sample win rate. All numbers in this report come from the corrected code.
 
 ### Charts
 
@@ -113,21 +117,21 @@ All results use: 12-1 momentum, top-5 stocks, equal-weight portfolio, monthly re
 
 ## Interpretation
 
-### Regime dependency is real
+### The strategy does not beat SPY
 
-The strategy's excess return over SPY is not evenly distributed across regimes. The entire 5-year outperformance is driven by two windows (2020–2021 COVID recovery and 2024 mega-cap trend) while the 2022–2023 rate-hike period produced flat-to-negative results. This is consistent with what the academic literature predicts: momentum strategies tend to underperform during rapid regime shifts, sector rotations, and high-volatility mean-reverting markets.
+Over the full five-year sample, the strategy returned 10.32% a year against SPY's 14.36%, with a lower Sharpe ratio (0.45 vs. 0.76) and a deeper max drawdown (−38.83% vs. −33.79%). It took more risk than the index and earned less. On this sample, there is no evidence of an edge.
+
+### Regime dependency is extreme
+
+The windows disagree sharply. The strategy lost 9.44% a year in 2020–2021 while SPY gained 22.80%. It then beat SPY by about 10 pp a year in 2022–2023 and by about 35 pp in 2024. The 2020–2021 loss is consistent with the "momentum crash" pattern documented by Daniel & Moskowitz (2016): after a sharp market decline, the fastest rebounders tend to be the beaten-down stocks that a trailing-return signal ranks lowest. With windows this inconsistent, no single one says much about the strategy.
 
 ### The drawdown is the real cost
 
-The −44.57% peak-to-trough drawdown over the full sample is severe. A real investor would need to survive losing nearly half their capital from peak to trough before seeing the eventual recovery. Most retail investors (and many institutional mandates) would exit the strategy at the bottom, realizing the loss and missing the recovery. The Sharpe ratio of 0.67 is moderate at best when adjusted for this behavioral reality.
+The −38.83% peak-to-trough drawdown (February to March 2020) is deeper than SPY's −33.79% and took until February 2021 to recover. The longest stretch below a previous high lasted 604 days, from June 2022 to February 2024. The strategy was ahead of SPY on only 19 of 1,257 trading days, the last of them in early March 2020. Most investors would abandon a strategy like that long before the 2024 rally.
 
 ### 2024 is an outlier
 
-The 58.02% CAGR in 2024 is exceptional and should not be extrapolated. 2024 featured a narrow mega-cap tech rally driven by AI enthusiasm — a trending environment where momentum signals are almost tautologically effective. A single-year return this high is more likely a favorable regime match than evidence of a persistent edge.
-
-### The strategy adds alpha, but with a cost
-
-Over the full five-year sample, the strategy's CAGR exceeded SPY by roughly 7 percentage points annualized. However, this came with higher volatility, higher drawdowns, and a Sharpe ratio only slightly above SPY's (SPY's 2020–2024 Sharpe was approximately 0.55). The risk-adjusted edge is modest once you account for the drawdown penalty.
+The 60.66% CAGR in 2024 is exceptional and should not be extrapolated. 2024 featured a narrow mega-cap tech rally driven by AI enthusiasm, a trending environment where momentum signals are almost tautologically effective. A single-year return this high is more likely a favorable regime match than evidence of a persistent edge, and even with it the full sample trails SPY.
 
 ---
 
@@ -137,15 +141,21 @@ As a basic robustness check, we varied one parameter at a time over the full 202
 
 | Variation | Base Case | Alternative | Strategy CAGR | Sharpe | Max Drawdown |
 |-----------|-----------|-------------|---------------|--------|--------------|
-| Portfolio size | Top 5 | **Top 10** | 18.32% | 0.61 | −39.15% |
-| Slippage assumption | 5 bps/side | **10 bps/side** | 20.81% | 0.64 | −44.82% |
-| Rebalance frequency | Monthly | **Quarterly** | 19.47% | 0.62 | −42.33% |
+| Portfolio size | Top 5 | **Top 10** | 11.91% | 0.50 | −39.37% |
+| Portfolio size | Top 5 | **Top 20** | 12.77% | 0.55 | −39.81% |
+| Portfolio size | Top 5 | **Top 50** | 12.73% | 0.60 | −37.37% |
+| Slippage assumption | 5 bps/side | **10 bps/side** | 9.82% | 0.44 | −38.87% |
+| Rebalance frequency | Monthly | **Quarterly, Jan/Apr/Jul/Oct** | 31.35% | 0.95 | −31.31% |
+| Rebalance frequency | Monthly | **Quarterly, Feb/May/Aug/Nov** | 20.45% | 0.67 | −35.93% |
+| Rebalance frequency | Monthly | **Quarterly, Mar/Jun/Sep/Dec** | 16.09% | 0.58 | −43.19% |
+
+Base case for comparison: 10.32% CAGR, Sharpe 0.45, max drawdown −38.83%. SPY: 14.36%, 0.76, −33.79%.
 
 **Observations:**
 
-- **Top 10 vs. Top 5:** Increasing portfolio size from 5 to 10 stocks reduces CAGR by roughly 3 percentage points but meaningfully reduces max drawdown (from −44.57% to −39.15%). The tradeoff is expected — more diversification reduces both upside concentration and downside risk.
-- **Higher slippage:** Doubling slippage to 10 bps per side reduces CAGR by about 83 bps, which is modest. The strategy's turnover is low enough (~20–30% per month with delta execution) that cost assumptions are not the dominant driver of results.
-- **Quarterly rebalance:** Moving from monthly to quarterly rebalancing reduces CAGR by about 2 percentage points while also reducing drawdown. This suggests the signal's predictive horizon is between 1 and 3 months — monthly rebalancing captures fresher signals but adds transaction costs.
+- **Portfolio size:** Holding more stocks raises the Sharpe ratio steadily (0.45 → 0.50 → 0.55 → 0.60 from 5 to 50 stocks) and lifts CAGR by about 2 pp. No size closes the gap to SPY, and the max drawdown stays near −38% at every size. A drawdown that diversification doesn't reduce comes from market-wide risk, not from any single stock.
+- **Higher slippage:** Doubling slippage to 10 bps per side reduces CAGR by about 50 bps. Cost assumptions are not what drives the results.
+- **Quarterly rebalance:** Every quarterly schedule beat monthly, but the result depends heavily on which month the quarters start in: 16–31% CAGR and a Sharpe of 0.58–0.95 from the same signal. A 15-point swing from a calendar choice means a five-stock portfolio's results are dominated by timing luck. Quarterly rebalancing may genuinely help (less exposure to short-term reversals), but this sample cannot separate that from luck, so the monthly base case stays.
 
 These are directional checks, not exhaustive robustness testing. A full sensitivity grid across all parameter combinations, plus out-of-sample walk-forward testing, would be needed for a more rigorous validation.
 
@@ -171,6 +181,7 @@ These are directional checks, not exhaustive robustness testing. A full sensitiv
 
 - **Short sample period.** Five years (2020–2024) is a short window for evaluating a strategy whose academic track record spans nearly a century. The results are heavily influenced by the specific macro events of this period: a pandemic, unprecedented fiscal stimulus, aggressive rate hikes, and an AI-driven tech rally.
 - **No out-of-sample forward test.** The 2020–2024 period is the only backtest window. Parameters (12-1, top-5, 5 bps) were chosen based on prior academic literature, not optimized on this data, but they have not been validated on a separate forward window beyond the current paper-trading experiment.
+- **Timing luck.** Shifting the quarterly rebalance by one or two months moves CAGR by up to 15 pp (see Sensitivity Analysis). Any single run of a five-stock portfolio is one draw from a wide distribution.
 - **Multiple comparison concern.** Reporting results across three regime windows plus a full sample creates four performance figures from one dataset. We transparently report all windows and did not select the best-performing one, but a formal out-of-sample test would strengthen the evidence.
 
 ---
@@ -183,7 +194,7 @@ These are directional checks, not exhaustive robustness testing. A full sensitiv
 
 2. **Expanded sensitivity grid.** Test all combinations of: portfolio size (3/5/10/20), slippage (2/5/10/20 bps), lookback window (6-1, 12-1, 6-0, 12-0), and skip month (0/1/2). A single combined report would show which parameters drive results and which are robust.
 
-3. **Add basic tests.** Unit tests for `compute_momentum`, `rank_and_select`, `max_drawdown`, and `annualized_return` would make the codebase more maintainable and signal engineering rigor to technical reviewers.
+3. **Measure timing luck systematically.** Re-run with every rebalance offset (each quarterly start month, and different trading days of the month for monthly) and report the spread of outcomes instead of a single number.
 
 ### Medium-term exploration
 
@@ -191,7 +202,7 @@ These are directional checks, not exhaustive robustness testing. A full sensitiv
 
 5. **Alternative universes.** Test the same signal on the NASDAQ-100 (tech-heavy, higher-beta), S&P 400 mid-caps, or a sector-neutral construction that forces equal sector weights in the top-N portfolio to reduce concentration risk.
 
-6. **Risk management overlays.** Add a simple stop-loss, volatility-targeted position sizing, or a trend filter on SPY itself (only hold the strategy when SPY is above its 200-day moving average) to test whether drawdowns can be reduced without destroying alpha.
+6. **Risk management overlays.** Add a simple stop-loss, volatility-targeted position sizing, or a trend filter on SPY itself (only hold the strategy when SPY is above its 200-day moving average) to test whether drawdowns can be reduced without giving up too much return.
 
 ### Live execution roadmap
 
@@ -203,7 +214,9 @@ These are directional checks, not exhaustive robustness testing. A full sensitiv
 
 ## Conclusion
 
-This project demonstrates that a simple 12-1 momentum strategy applied to S&P 500 stocks, with honest point-in-time membership and transaction cost modeling, has generated above-benchmark returns over the 2020–2024 period. However, the outperformance was regime-dependent, came with severe drawdowns, and carries important modeling limitations.
+With honest point-in-time membership and transaction cost modeling, a simple 12-1 momentum strategy on S&P 500 stocks did not beat SPY over 2020–2024: 10.32% a year against 14.36%, a Sharpe ratio of 0.45 against 0.76, and a deeper drawdown. Changing the portfolio size or the cost assumption doesn't change that. The only variant that beats SPY, quarterly rebalancing, does so by an amount that depends on the calendar month it starts in.
+
+The project's most instructive result came from its own bug. A look-ahead error in the index membership reconstruction turned a strategy that trails the market into one that appeared to beat it by 7 pp a year. Finding and fixing that is the kind of validation that separates a research pipeline from a backtest that tells you what you want to hear.
 
 The project's value is not as a live trading strategy but as a transparent, well-documented research pipeline. It forces the builder to confront the questions that separate serious quantitative work from naive backtesting: survivorship bias, transaction costs, regime dependency, and the gap between theoretical results and executable reality.
 

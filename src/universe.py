@@ -114,11 +114,20 @@ def get_sp500_changes(refresh: bool = False) -> pd.DataFrame:
 
 def get_sp500_at(target_date) -> Set[str]:
     """Reconstruct membership at `target_date` by walking the change log
-    backward from today's set."""
+    backward from today's set.
+
+    The walk MUST go newest-first: each step undoes one change, so changes
+    have to be undone in reverse order of how they happened. Replaying
+    oldest-first breaks any ticker with several events after `target_date`
+    — e.g. added 2021 + removed 2023 would come out as a 2020 member, which
+    is exactly the look-ahead bias this module exists to prevent.
+    """
     target = pd.Timestamp(target_date)
     members = set(get_sp500())
     changes = get_sp500_changes()
-    future = changes[changes["date"] > target]
+    future = changes[changes["date"] > target].sort_values(
+        "date", ascending=False, kind="stable",
+    )
     for _, row in future.iterrows():
         added = row["added_ticker"]
         removed = row["removed_ticker"]
