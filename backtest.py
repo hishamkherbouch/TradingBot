@@ -34,6 +34,16 @@ TOP_N = signals.TOP_N
 # liquid US equities.
 COST_BPS_PER_SIDE = float(os.environ.get("COST_BPS_PER_SIDE", 5))
 
+# Benchmark ticker: used for the buy-and-hold comparison and the trend filter.
+# Same value as src.data.BENCHMARK; not imported from there because src.data
+# pulls in the Alpaca client, which the backtest doesn't need.
+BENCHMARK = "SPY"
+
+# Optional market trend filter (TREND_FILTER=1): on each rebalance date, hold
+# cash instead of the picks when SPY is below its 10-month moving average.
+# Off by default so the base strategy stays the plain 12-1 momentum rule.
+TREND_FILTER = os.environ.get("TREND_FILTER", "0") == "1"
+
 
 def _mark_to_market(cash: float, holdings: Dict[str, float], prices_today: pd.Series) -> float:
     return cash + sum(shares * float(prices_today[t]) for t, shares in holdings.items())
@@ -152,6 +162,8 @@ def run_period(prices_wide: pd.DataFrame, start: str, end: str, label: str) -> p
             eligible_at_date = get_sp500_at(date) & tradable_today
             scores = signals.compute_momentum(prices_wide[list(eligible_at_date)], date)
             picks = signals.rank_and_select(scores, TOP_N)
+            if TREND_FILTER and not signals.market_trend_is_up(prices_wide[BENCHMARK], date):
+                picks = []  # risk-off: _rebalance sells everything into cash
 
             ranked = scores.dropna().sort_values(ascending=False)
             db.insert_signals([
@@ -179,10 +191,10 @@ def run_period(prices_wide: pd.DataFrame, start: str, end: str, label: str) -> p
 def _spy_buy_and_hold(prices_wide: pd.DataFrame, start: str, end: str) -> pd.Series:
     """Buy-and-hold SPY benchmark over [start, end], normalized so we can
     eyeball strategy CAGR against the index over the same window."""
-    if "SPY" not in prices_wide.columns:
+    if BENCHMARK not in prices_wide.columns:
         return pd.Series(dtype=float)
     start_ts, end_ts = pd.Timestamp(start), pd.Timestamp(end)
-    spy = prices_wide["SPY"]
+    spy = prices_wide[BENCHMARK]
     spy = spy[(spy.index >= start_ts) & (spy.index <= end_ts)].dropna()
     if spy.empty:
         return spy
@@ -193,6 +205,9 @@ def main():
     prices_wide = db.get_prices_wide("2018-12-01", "2024-12-31")
     if prices_wide.empty:
         raise SystemExit("No prices in DB. Run setup_db.py and seed_database first.")
+    if TREND_FILTER and BENCHMARK not in prices_wide.columns:
+        raise SystemExit(f"TREND_FILTER=1 needs {BENCHMARK} prices in the DB.")
+    print(f"Trend filter: {'ON' if TREND_FILTER else 'off'}  ·  TOP_N={TOP_N}")
 
     # Backtest trades/snapshots are cleared per window in run_period. Signals
     # have no source column, so clear them once here.

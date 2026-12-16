@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from src.signals import (
     compute_momentum,
     is_rebalance_day,
+    market_trend_is_up,
     month_start_rebalance_dates,
     rank_and_select,
 )
@@ -162,3 +163,45 @@ def test_is_rebalance_day_false_when_date_not_in_index():
     """A non-trading day (Saturday 2020-02-01) is never a rebalance day."""
     index = pd.bdate_range("2020-01-01", "2020-02-29")
     assert not is_rebalance_day(index, "2020-02-01")
+
+
+# ---------------------------------------------------------------------------
+# market_trend_is_up (10-month moving-average trend filter)
+# ---------------------------------------------------------------------------
+
+def _month_end_series(values, start="2019-01-31"):
+    """One close per month-end, so each value is one month's close."""
+    return pd.Series(values, index=pd.date_range(start, periods=len(values), freq="ME"))
+
+
+def test_market_trend_is_up_when_last_close_at_or_above_average():
+    benchmark = _month_end_series([100 + i for i in range(12)])
+    assert market_trend_is_up(benchmark, "2020-01-02")
+
+
+def test_market_trend_is_down_when_last_close_below_average():
+    benchmark = _month_end_series([200 - 5 * i for i in range(12)])
+    assert not market_trend_is_up(benchmark, "2020-01-02")
+
+
+def test_market_trend_ignores_prices_from_the_current_month():
+    """No look-ahead: a crash on the rebalance day itself must not count."""
+    benchmark = _month_end_series([100 + i for i in range(12)])
+    benchmark.loc[pd.Timestamp("2020-01-02")] = 1.0
+    assert market_trend_is_up(benchmark, "2020-01-02")
+
+
+def test_market_trend_uses_last_close_of_each_month():
+    """Daily data: the month's last close counts, not intra-month prices."""
+    index = pd.bdate_range("2019-01-01", "2019-12-31")
+    benchmark = pd.Series(100.0, index=index)
+    # Dec closes far below the average, after trading above it intra-month.
+    benchmark.loc["2019-12-02":"2019-12-30"] = 150.0
+    benchmark.loc["2019-12-31"] = 50.0
+    assert not market_trend_is_up(benchmark, "2020-01-02")
+
+
+def test_market_trend_defaults_to_up_without_enough_history():
+    """Fewer than 10 complete months: stay invested, like the unfiltered strategy."""
+    benchmark = _month_end_series([200 - 5 * i for i in range(5)])
+    assert market_trend_is_up(benchmark, "2019-07-01")

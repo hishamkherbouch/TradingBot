@@ -119,5 +119,53 @@ class RunPeriodTest(unittest.TestCase):
         })
 
 
+class TrendFilterTest(unittest.TestCase):
+    """run_period with the SPY trend filter switched on."""
+
+    def setUp(self):
+        self.fake_db = FakeDb()
+        self.prices = _synthetic_prices()
+        eligible = set(self.prices.columns)  # SPY is the benchmark, never a pick
+        patches = [
+            mock.patch.object(backtest, "db", self.fake_db),
+            mock.patch.object(backtest, "get_sp500_at", return_value=eligible),
+            mock.patch.object(backtest, "TOP_N", 2),
+            mock.patch.object(backtest, "TREND_FILTER", True),
+            mock.patch.object(backtest.metrics, "print_metrics"),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _set_spy(self, daily_growth):
+        days = np.arange(len(self.prices))
+        self.prices["SPY"] = 100 * (daily_growth ** days)
+
+    def test_holds_cash_when_spy_is_below_its_trend(self):
+        # Arrange: SPY falls steadily, so it is below its 10-month average.
+        self._set_spy(0.999)
+
+        # Act
+        equity = backtest.run_period(self.prices, "2020-02-01", "2020-04-30", "filtered")
+
+        # Assert: nothing is bought and the portfolio stays in cash.
+        self.assertEqual(self.fake_db.trades, [])
+        self.assertTrue((equity == backtest.INITIAL_CASH).all())
+
+    def test_invests_normally_when_spy_is_above_its_trend(self):
+        # Arrange: SPY rises steadily, so the filter should not interfere.
+        self._set_spy(1.001)
+
+        # Act
+        backtest.run_period(self.prices, "2020-02-01", "2020-04-30", "filtered")
+
+        # Assert: the two strongest trends are bought on the first rebalance.
+        first_buys = {
+            t["ticker"] for t in self.fake_db.trades
+            if t["date"] == pd.Timestamp("2020-02-03") and t["action"] == "buy"
+        }
+        self.assertEqual(first_buys, {"AAA", "BBB"})
+
+
 if __name__ == "__main__":
     unittest.main()
