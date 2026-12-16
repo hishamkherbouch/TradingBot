@@ -18,6 +18,8 @@ SKIP_MONTHS = int(os.environ.get("SKIP_MONTHS", 1))
 # Single source of truth for portfolio size: backtest.py and live.py both use
 # this, so paper trading runs the same strategy that was backtested.
 TOP_N = int(os.environ.get("TOP_N", 5))
+# Faber (2007) trend rule: compare the market to its 10-month moving average.
+TREND_FILTER_MONTHS = 10
 
 
 def compute_momentum(prices_wide: pd.DataFrame, as_of) -> pd.Series:
@@ -91,3 +93,27 @@ def is_rebalance_day(index: pd.DatetimeIndex, date) -> bool:
     ts = pd.Timestamp(date)
     month_start = ts.replace(day=1)
     return ts in month_start_rebalance_dates(index, month_start, ts)
+
+
+def market_trend_is_up(benchmark: pd.Series, as_of, months: int = TREND_FILTER_MONTHS) -> bool:
+    """Trend filter: is the market above its `months`-month moving average?
+
+    --- Why a market trend filter? ----------------------------------------
+    Momentum's worst losses ("momentum crashes") cluster right after broad
+    market sell-offs, when beaten-down stocks rebound hardest. A simple guard,
+    from Faber (2007), is to hold cash whenever the index's latest month-end
+    close is below the average of its last 10 month-end closes.
+    -----------------------------------------------------------------------
+
+    Only complete months before `as_of`'s month are used, so nothing from
+    the rebalance day itself leaks into the decision. With fewer than
+    `months` complete months of history it returns True (stay invested), so
+    the filter can only ever move the strategy to cash on real evidence.
+    """
+    current_month_start = pd.Timestamp(as_of).normalize().replace(day=1)
+    history = benchmark[benchmark.index < current_month_start].dropna()
+    month_ends = history.groupby([history.index.year, history.index.month]).last()
+    if len(month_ends) < months:
+        return True
+    window = month_ends.iloc[-months:]
+    return bool(window.iloc[-1] >= window.mean())
